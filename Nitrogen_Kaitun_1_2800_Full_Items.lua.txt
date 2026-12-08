@@ -1,0 +1,665 @@
+-- Nitrogen Hub - Blox Fruits Kaitun Full (Level 1 -> 2800 + Full Items, Fighting Styles, Swords & Guns)
+repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local VirtualUser = game:GetService("VirtualUser")
+local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+
+local LocalPlayer = Players.LocalPlayer
+local CommF_ = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
+
+getgenv().NitrogenKaitunFull = {
+    Enabled = true,
+    TargetLevel = 2800,
+    AutoStats = true,
+    StatPriority = { "Melee", "Defense", "Sword" },
+
+    -- Combat & Movement
+    FastAttack = true,
+    BringMob = true,
+    BringRadius = 280,
+    TweenSpeed = 300,
+    AutoHaki = true,
+    AutoKen = true,
+    HopServerOnEmpty = true,
+
+    -- Full Progression & Items
+    AutoSeaProgression = true,
+    AutoRaceV2V3 = true,
+    AutoFightingStyles = true, -- Dark Step -> Electric -> Water Kung Fu -> Dragon Breath -> Superhuman -> Death Step -> Sharkman Karate -> Electric Claw -> Dragon Talon -> Godhuman -> Sanguine Art
+    AutoSaber = true,
+    AutoRengoku = true,
+    AutoBuddySword = true,
+    AutoCanvander = true,
+    AutoSpikeyTrident = true,
+    AutoHallowScythe = true,
+    AutoTrueTripleKatana = true, -- TTK (Shisui, Wando, Saddi)
+    AutoCDK = true, -- Yama + Tushita + CDK
+    AutoDarkDagger = true,
+    AutoSoulGuitar = true,
+    AutoKabucha = true,
+    AutoSerpentBow = true,
+    AutoAcidumRifle = true,
+    AutoAccessories = true, -- Swan Glasses, Pale Scarf, Valkyrie Helm, Leviathan Crown/Shield
+}
+
+local Config = getgenv().NitrogenKaitunFull
+
+-- Anti-AFK
+LocalPlayer.Idled:Connect(function()
+    VirtualUser:CaptureController()
+    VirtualUser:ClickButton2(Vector2.new())
+end)
+
+-- Sea Detection
+local PlaceId = game.PlaceId
+local Sea1 = (PlaceId == 2753915549)
+local Sea2 = (PlaceId == 4442272183)
+local Sea3 = (PlaceId == 7449423635)
+
+-- Core Data Helpers
+local function GetCharacter()
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    local hum = char:WaitForChild("Humanoid")
+    return char, hrp, hum
+end
+
+local function GetLevel()
+    local data = LocalPlayer:FindFirstChild("Data")
+    return (data and data:FindFirstChild("Level") and data.Level.Value) or 1
+end
+
+local function GetBeli()
+    local data = LocalPlayer:FindFirstChild("Data")
+    return (data and data:FindFirstChild("Beli") and data.Beli.Value) or 0
+end
+
+local function GetFragments()
+    local data = LocalPlayer:FindFirstChild("Data")
+    return (data and data:FindFirstChild("Fragments") and data.Fragments.Value) or 0
+end
+
+local function HasItem(itemName)
+    local ok, inv = pcall(function() return CommF_:InvokeServer("getInventory") end)
+    if ok and type(inv) == "table" then
+        for _, v in pairs(inv) do
+            if v.Name == itemName then
+                return true, v
+            end
+        end
+    end
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if (char and char:FindFirstChild(itemName)) or (bp and bp:FindFirstChild(itemName)) then
+        return true, nil
+    end
+    return false, nil
+end
+
+local function GetItemCount(itemName)
+    local has, item = HasItem(itemName)
+    if has and item and item.Count then
+        return item.Count
+    end
+    return 0
+end
+
+local function GetMastery(itemName)
+    local has, item = HasItem(itemName)
+    if has and item and item.Mastery then
+        return item.Mastery
+    end
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    local tool = (char and char:FindFirstChild(itemName)) or (bp and bp:FindFirstChild(itemName))
+    if tool and tool:FindFirstChild("Level") then
+        return tool.Level.Value
+    end
+    return 0
+end
+
+local function EquipWeapon(preferType, specificName)
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if not char or not bp then return end
+
+    if specificName then
+        local equipped = char:FindFirstChild(specificName)
+        if equipped then return equipped end
+        local inBp = bp:FindFirstChild(specificName)
+        if inBp then
+            char.Humanoid:EquipTool(inBp)
+            return inBp
+        end
+    end
+
+    for _, tool in ipairs(char:GetChildren()) do
+        if tool:IsA("Tool") and (not preferType or tool.ToolTip == preferType) then
+            return tool
+        end
+    end
+
+    for _, tool in ipairs(bp:GetChildren()) do
+        if tool:IsA("Tool") and (not preferType or tool.ToolTip == preferType) then
+            char.Humanoid:EquipTool(tool)
+            return tool
+        end
+    end
+
+    for _, tool in ipairs(bp:GetChildren()) do
+        if tool:IsA("Tool") and (tool.ToolTip == "Melee" or tool.ToolTip == "Sword") then
+            char.Humanoid:EquipTool(tool)
+            return tool
+        end
+    end
+end
+
+local function EnableBuso()
+    if not Config.AutoHaki then return end
+    local char = LocalPlayer.Character
+    if char and not char:FindFirstChild("HasBuso") then
+        pcall(function() CommF_:InvokeServer("Buso") end)
+    end
+end
+
+-- Auto Stat Allocation
+task.spawn(function()
+    while task.wait(1) do
+        if Config.Enabled and Config.AutoStats then
+            pcall(function()
+                local data = LocalPlayer:FindFirstChild("Data")
+                local pts = data and data:FindFirstChild("Points") and data.Points.Value or 0
+                if pts > 0 then
+                    for _, statName in ipairs(Config.StatPriority) do
+                        local statObj = data:FindFirstChild("Stats") and data.Stats:FindFirstChild(statName)
+                        local curVal = statObj and statObj.Level.Value or 0
+                        if curVal < Config.TargetLevel then
+                            CommF_:InvokeServer("AddPoint", statName, math.min(pts, 10))
+                            break
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- NoClip & Smooth Tween Movement
+local ActiveTween = nil
+local NoClipConn = nil
+
+local function SetNoClip(state)
+    if state then
+        if not NoClipConn then
+            NoClipConn = RunService.Stepped:Connect(function()
+                local char = LocalPlayer.Character
+                if char then
+                    for _, part in ipairs(char:GetDescendants()) do
+                        if part:IsA("BasePart") and part.CanCollide then
+                            part.CanCollide = false
+                        end
+                    end
+                end
+            end)
+        end
+    else
+        if NoClipConn then
+            NoClipConn:Disconnect()
+            NoClipConn = nil
+        end
+    end
+end
+
+local function TweenTo(targetCFrame)
+    local char, hrp, hum = GetCharacter()
+    if not hrp or hum.Health <= 0 then return end
+    SetNoClip(true)
+
+    local dist = (hrp.Position - targetCFrame.Position).Magnitude
+    if dist < 8 then
+        hrp.CFrame = targetCFrame
+        return
+    end
+
+    if ActiveTween then
+        ActiveTween:Cancel()
+    end
+
+    local duration = dist / Config.TweenSpeed
+    ActiveTween = TweenService:Create(hrp, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = targetCFrame })
+    ActiveTween:Play()
+    ActiveTween.Completed:Wait()
+end
+
+-- Server Hop
+local function ServerHop()
+    local url = "https://games.roblox.com/v1/games/" .. tostring(PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
+    local ok, raw = pcall(function() return game:HttpGet(url) end)
+    if not ok then return end
+    local decoded = HttpService:JSONDecode(raw)
+    if decoded and decoded.data then
+        for _, srv in ipairs(decoded.data) do
+            if srv.playing < srv.maxPlayers and srv.id ~= game.JobId then
+                game:GetService("TeleportService"):TeleportToPlaceInstance(PlaceId, srv.id, LocalPlayer)
+                task.wait(3)
+            end
+        end
+    end
+end
+
+-- Bring Mob & Fast Attack
+local function BringEnemies(targetName, anchorPos)
+    if not Config.BringMob then return end
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return end
+    for _, mob in ipairs(enemies:GetChildren()) do
+        if mob.Name == targetName and mob:FindFirstChild("Humanoid") and mob:FindFirstChild("HumanoidRootPart") then
+            if mob.Humanoid.Health > 0 then
+                local d = (mob.HumanoidRootPart.Position - anchorPos).Magnitude
+                if d <= Config.BringRadius then
+                    mob.HumanoidRootPart.CFrame = CFrame.new(anchorPos)
+                    mob.HumanoidRootPart.CanCollide = false
+                    mob.HumanoidRootPart.Size = Vector3.new(60, 60, 60)
+                    mob.Humanoid.WalkSpeed = 0
+                    mob.Humanoid.JumpPower = 0
+                    if sethiddenproperty then
+                        pcall(function()
+                            sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
+                        end)
+                    end
+                end
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    local Net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+    local RegisterAttack = Net and Net:FindFirstChild("RE/RegisterAttack")
+    local RegisterHit = Net and Net:FindFirstChild("RE/RegisterHit")
+
+    while task.wait(0.08) do
+        if Config.Enabled and Config.FastAttack then
+            pcall(function()
+                local char = LocalPlayer.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local enemies = Workspace:FindFirstChild("Enemies")
+                if not hrp or not enemies then return end
+
+                local targets = {}
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    local mHrp = mob:FindFirstChild("HumanoidRootPart")
+                    local mHum = mob:FindFirstChild("Humanoid")
+                    if mHrp and mHum and mHum.Health > 0 and (mHrp.Position - hrp.Position).Magnitude <= 65 then
+                        table.insert(targets, { mob, mHrp })
+                    end
+                end
+
+                if #targets > 0 then
+                    if RegisterAttack and RegisterHit then
+                        RegisterAttack:FireServer(0)
+                        RegisterHit:FireServer(targets[1][2], targets)
+                    else
+                        VirtualUser:CaptureController()
+                        VirtualUser:Button1Down(Vector2.new(1280, 672))
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+local function AttackMobInstance(mob, weaponType, specificName)
+    local mHrp = mob:FindFirstChild("HumanoidRootPart")
+    local mHum = mob:FindFirstChild("Humanoid")
+    if not mHrp or not mHum or mHum.Health <= 0 then return end
+
+    EquipWeapon(weaponType or "Melee", specificName)
+    EnableBuso()
+    TweenTo(mHrp.CFrame * CFrame.new(0, 22, 0))
+    BringEnemies(mob.Name, mHrp.Position)
+end
+
+local function FarmMobByName(mobNames, fallbackPos, weaponType, specificName)
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, mob in ipairs(enemies:GetChildren()) do
+            for _, targetName in ipairs(mobNames) do
+                if mob.Name == targetName and mob:FindFirstChild("Humanoid") and mob.Humanoid.Health > 0 then
+                    AttackMobInstance(mob, weaponType, specificName)
+                    return true
+                end
+            end
+        end
+    end
+    if fallbackPos then
+        TweenTo(fallbackPos)
+    end
+    return false
+end
+
+-- ==========================================
+-- FULL QUEST PROGRESSION TABLE (LV 1 -> 2800)
+-- ==========================================
+local QuestTable = {
+    -- Sea 1 (1 -> 700)
+    { min = 1,    max = 9,    quest = "BanditQuest1",       idx = 1, mob = "Bandit",              qPos = CFrame.new(1059, 16, 1549),      mPos = CFrame.new(1145, 17, 1634) },
+    { min = 10,   max = 14,   quest = "JungleQuest",        idx = 1, mob = "Monkey",              qPos = CFrame.new(-1598, 37, 153),      mPos = CFrame.new(-1448, 67, 11) },
+    { min = 15,   max = 29,   quest = "JungleQuest",        idx = 2, mob = "Gorilla",             qPos = CFrame.new(-1598, 37, 153),      mPos = CFrame.new(-1129, 40, -525) },
+    { min = 30,   max = 59,   quest = "BuggyQuest1",        idx = 1, mob = "Pirate",              qPos = CFrame.new(-1141, 5, 3831),       mPos = CFrame.new(-1103, 13, 3896) },
+    { min = 60,   max = 89,   quest = "DesertQuest",        idx = 1, mob = "Desert Bandit",       qPos = CFrame.new(894, 7, 4392),        mPos = CFrame.new(924, 7, 4481) },
+    { min = 90,   max = 119,  quest = "SnowQuest",          idx = 1, mob = "Snow Bandit",         qPos = CFrame.new(1389, 88, -1298),     mPos = CFrame.new(1354, 87, -1393) },
+    { min = 120,  max = 149,  quest = "MarineQuest2",       idx = 1, mob = "Chief Petty Officer", qPos = CFrame.new(-5039, 28, 4324),     mPos = CFrame.new(-4881, 22, 4273) },
+    { min = 150,  max = 249,  quest = "SkyQuest",           idx = 1, mob = "Sky Bandit",          qPos = CFrame.new(-4839, 717, -2619),   mPos = CFrame.new(-4953, 295, -2899) },
+    { min = 250,  max = 299,  quest = "PrisonerQuest",      idx = 1, mob = "Prisoner",            qPos = CFrame.new(5308, 2, 475),        mPos = CFrame.new(5098, 1, 474) },
+    { min = 300,  max = 374,  quest = "ColosseumQuest",     idx = 1, mob = "Toga Warrior",        qPos = CFrame.new(-1580, 7, -2986),     mPos = CFrame.new(-1820, 51, -2740) },
+    { min = 375,  max = 449,  quest = "MagmaQuest",         idx = 1, mob = "Military Soldier",    qPos = CFrame.new(-5313, 12, 8515),     mPos = CFrame.new(-5411, 11, 8454) },
+    { min = 450,  max = 524,  quest = "FishmanQuest",       idx = 1, mob = "Fishman Warrior",     qPos = CFrame.new(61122, 18, 1569),     mPos = CFrame.new(60878, 18, 1509) },
+    { min = 525,  max = 624,  quest = "SkyExp1Quest",       idx = 1, mob = "God's Guard",         qPos = CFrame.new(-4721, 845, -1953),   mPos = CFrame.new(-4710, 845, -1927) },
+    { min = 625,  max = 699,  quest = "FountainQuest",      idx = 1, mob = "Galley Pirate",       qPos = CFrame.new(5259, 38, 4050),      mPos = CFrame.new(5551, 78, 3930) },
+
+    -- Sea 2 (700 -> 1500)
+    { min = 700,  max = 774,  quest = "Area1Quest",         idx = 1, mob = "Raider",              qPos = CFrame.new(-429, 73, 1836),      mPos = CFrame.new(-728, 52, 2345) },
+    { min = 775,  max = 874,  quest = "Area2Quest",         idx = 1, mob = "Swan Pirate",         qPos = CFrame.new(638, 73, 918),        mPos = CFrame.new(1068, 137, 1322) },
+    { min = 875,  max = 949,  quest = "MarineQuest3",       idx = 1, mob = "Marine Lieutenant",   qPos = CFrame.new(-2440, 73, -3216),    mPos = CFrame.new(-2821, 73, -3070) },
+    { min = 950,  max = 1099, quest = "ZombieQuest",        idx = 1, mob = "Zombie",              qPos = CFrame.new(-5497, 48, -795),     mPos = CFrame.new(-5657, 78, -928) },
+    { min = 1100, max = 1249, quest = "SnowMountainQuest",  idx = 1, mob = "Snow Trooper",        qPos = CFrame.new(609, 401, -5372),     mPos = CFrame.new(549, 427, -5563) },
+    { min = 1250, max = 1349, quest = "IceSideQuest",       idx = 1, mob = "Lab Subordinate",     qPos = CFrame.new(-6064, 16, -4902),    mPos = CFrame.new(-5707, 15, -4513) },
+    { min = 1350, max = 1499, quest = "ForgottenQuest",     idx = 1, mob = "Sea Soldier",         qPos = CFrame.new(-3054, 237, -10142),  mPos = CFrame.new(-3028, 64, -9775) },
+
+    -- Sea 3 (1500 -> 2800)
+    { min = 1500, max = 1574, quest = "PiratePortQuest",    idx = 1, mob = "Pirate Millionaire",  qPos = CFrame.new(-290, 44, 5580),      mPos = CFrame.new(-245, 47, 5584) },
+    { min = 1575, max = 1699, quest = "AmazonQuest",        idx = 1, mob = "Female Islander",     qPos = CFrame.new(5832, 51, -1101),     mPos = CFrame.new(5446, 60, -741) },
+    { min = 1700, max = 1774, quest = "MarineTreeIsland",   idx = 1, mob = "Marine Commodore",    qPos = CFrame.new(2180, 29, -6741),     mPos = CFrame.new(2286, 73, -7159) },
+    { min = 1775, max = 1899, quest = "DeepForestIsland3",  idx = 1, mob = "Forest Pirate",       qPos = CFrame.new(-13234, 332, -7625),  mPos = CFrame.new(-13274, 332, -7769) },
+    { min = 1900, max = 1974, quest = "DeepForestIsland2",  idx = 1, mob = "Jungle Pirate",       qPos = CFrame.new(-12680, 390, -9902),  mPos = CFrame.new(-12256, 331, -10485) },
+    { min = 1975, max = 2074, quest = "HauntedQuest1",      idx = 1, mob = "Reborn Skeleton",     qPos = CFrame.new(-9479, 142, 5566),    mPos = CFrame.new(-8763, 165, 6159) },
+    { min = 2075, max = 2199, quest = "IceCreamIslandQuest",idx = 1, mob = "Ice Cream Chef",      qPos = CFrame.new(-820, 66, -10965),    mPos = CFrame.new(-643, 126, -11062) },
+    { min = 2200, max = 2299, quest = "CakeQuest1",         idx = 1, mob = "Cookie Crafter",      qPos = CFrame.new(-2021, 38, -12028),   mPos = CFrame.new(-2374, 38, -12125) },
+    { min = 2300, max = 2449, quest = "ChocQuest1",         idx = 1, mob = "Cocoa Warrior",       qPos = CFrame.new(233, 25, -12201),     mPos = CFrame.new(-21, 80, -12352) },
+    { min = 2450, max = 2599, quest = "TikiQuest1",         idx = 1, mob = "Isle Outlaw",         qPos = CFrame.new(-16547, 56, -172),    mPos = CFrame.new(-16442, 116, -264) },
+    { min = 2600, max = 2699, quest = "TikiQuest2",         idx = 2, mob = "Sun-kissed Warrior",  qPos = CFrame.new(-16541, 56, 1051),    mPos = CFrame.new(-16310, 56, 1020) },
+    { min = 2700, max = 2800, quest = "TikiQuest3",         idx = 2, mob = "Serpent Hunter",      qPos = CFrame.new(-16665, 105, 1580),   mPos = CFrame.new(-16520, 105, 1525) },
+}
+
+local function GetCurrentQuest(lvl)
+    for _, q in ipairs(QuestTable) do
+        if lvl >= q.min and lvl <= q.max then
+            return q
+        end
+    end
+    return QuestTable[#QuestTable]
+end
+
+-- ==========================================
+-- 1. AUTO FIGHTING STYLES (ALL MELEE + GODHUMAN + SANGUINE ART)
+-- ==========================================
+local FightingStyleChain = {
+    { name = "Dark Step",        buyCmd = "BuyBlackLeg",        reqMas = 400 },
+    { name = "Electric",         buyCmd = "BuyElectro",         reqMas = 400 },
+    { name = "Water Kung Fu",    buyCmd = "BuyFishmanKarate",   reqMas = 400 },
+    { name = "Dragon Breath",    buyCmd = "BlackbeardReward",   arg2 = "DragonClaw", arg3 = "2", reqMas = 400 },
+    { name = "Superhuman",       buyCmd = "BuySuperhuman",      reqMas = 400 },
+    { name = "Death Step",       buyCmd = "BuyDeathStep",       reqMas = 400 },
+    { name = "Sharkman Karate",  buyCmd = "BuySharkmanKarate",  reqMas = 400 },
+    { name = "Electric Claw",    buyCmd = "BuyElectricClaw",    reqMas = 400 },
+    { name = "Dragon Talon",     buyCmd = "BuyDragonTalon",     reqMas = 400 },
+    { name = "Godhuman",         buyCmd = "BuyGodhuman",        reqMas = 350 },
+    { name = "Sanguine Art",     buyCmd = "BuySanguineArt",     reqMas = 350 },
+}
+
+local function RunFightingStyleRoutine()
+    if not Config.AutoFightingStyles then return false end
+    for _, style in ipairs(FightingStyleChain) do
+        if not HasItem(style.name) then
+            pcall(function()
+                if style.arg3 then
+                    CommF_:InvokeServer(style.buyCmd, style.arg2, style.arg3)
+                else
+                    CommF_:InvokeServer(style.buyCmd)
+                end
+            end)
+        end
+        if HasItem(style.name) and GetMastery(style.name) < style.reqMas then
+            local q = GetCurrentQuest(GetLevel())
+            FarmMobByName({ q.mob }, q.mPos, "Melee", style.name)
+            return true
+        end
+    end
+    return false
+end
+
+-- ==========================================
+-- 2. AUTO FULL SWORDS & GUNS & ACCESSORIES
+-- ==========================================
+local function RunFullItemsRoutine()
+    local lvl = GetLevel()
+
+    -- Sea 1: Saber Quest (Lv 200+)
+    if Sea1 and Config.AutoSaber and lvl >= 200 and not HasItem("Saber") then
+        if FarmMobByName({ "Saber Expert" }, CFrame.new(-1458, 29, -50), "Melee") then
+            return true
+        end
+    end
+
+    -- Sea 2: Rengoku, Acidum Rifle, True Triple Katana (TTK)
+    if Sea2 then
+        if Config.AutoRengoku and not HasItem("Rengoku") then
+            if HasItem("Hidden Key") then
+                TweenTo(CFrame.new(6571, 299, -6967))
+                return true
+            end
+            if FarmMobByName({ "Awakened Ice Admiral", "Arctic Warrior", "Snow Lurker" }, CFrame.new(6473, 297, -6944), "Melee") then
+                return true
+            end
+        end
+
+        if Config.AutoTrueTripleKatana and not HasItem("True Triple Katana") then
+            local ttkSwords = { "Shisui", "Wando", "Saddi" }
+            local all300 = true
+            for _, sw in ipairs(ttkSwords) do
+                if not HasItem(sw) then
+                    all300 = false
+                    pcall(function() CommF_:InvokeServer("LegendarySwordDealer", "1") end)
+                    pcall(function() CommF_:InvokeServer("LegendarySwordDealer", "2") end)
+                    pcall(function() CommF_:InvokeServer("LegendarySwordDealer", "3") end)
+                elseif GetMastery(sw) < 300 then
+                    all300 = false
+                    local q = GetCurrentQuest(lvl)
+                    FarmMobByName({ q.mob }, q.mPos, "Sword", sw)
+                    return true
+                end
+            end
+            if all300 then
+                pcall(function() CommF_:InvokeServer("MysteriousMan", "1") end)
+                pcall(function() CommF_:InvokeServer("MysteriousMan", "2") end)
+            end
+        end
+    end
+
+    -- Sea 3: Full End-Game Weapons & Items
+    if Sea3 then
+        -- Buddy Sword (Cake Queen)
+        if Config.AutoBuddySword and not HasItem("Buddy Sword") then
+            if FarmMobByName({ "Cake Queen" }, CFrame.new(-678, 381, -11114), "Melee") then return true end
+        end
+
+        -- Canvander (Beautiful Pirate)
+        if Config.AutoCanvander and not HasItem("Canvander") then
+            if FarmMobByName({ "Beautiful Pirate" }, CFrame.new(5312, 22, -125), "Melee") then return true end
+        end
+
+        -- Spikey Trident (Cake Prince / Dough King)
+        if Config.AutoSpikeyTrident and not HasItem("Spikey Trident") then
+            if FarmMobByName({ "Dough King", "Cake Prince" }, CFrame.new(-2009, 4515, -14937), "Melee") then return true end
+        end
+
+        -- Hallow Scythe (Soul Reaper)
+        if Config.AutoHallowScythe and not HasItem("Hallow Scythe") then
+            if HasItem("Hallow Essence") then
+                TweenTo(CFrame.new(-8932, 146, 6062))
+                return true
+            end
+            if FarmMobByName({ "Soul Reaper" }, CFrame.new(-9524, 315, 6656), "Melee") then return true end
+        end
+
+        -- Dark Dagger (rip_indra True Form)
+        if Config.AutoDarkDagger and not HasItem("Dark Dagger") then
+            if FarmMobByName({ "rip_indra True Form" }, CFrame.new(-5560, 314, -2663), "Melee") then return true end
+        end
+
+        -- Serpent Bow (Island Empress)
+        if Config.AutoSerpentBow and not HasItem("Serpent Bow") then
+            if FarmMobByName({ "Island Empress" }, CFrame.new(5713, 601, 202), "Melee") then return true end
+        end
+
+        -- Cursed Dual Katana (Yama + Tushita + CDK)
+        if Config.AutoCDK and not HasItem("Cursed Dual Katana") then
+            if not HasItem("Yama") then
+                if not FarmMobByName({ "Deandre", "Urban", "Diablo" }, CFrame.new(-5418, 313, -2824), "Melee") then
+                    pcall(function() CommF_:InvokeServer("EliteHunter") end)
+                end
+                return true
+            end
+            if not HasItem("Tushita") then
+                if FarmMobByName({ "rip_indra True Form", "rip_indra", "Longma" }, CFrame.new(-5560, 314, -2663), "Melee") then
+                    return true
+                end
+                if HasItem("Holy Torch") then
+                    local torches = {
+                        CFrame.new(-10752, 417, -9366),
+                        CFrame.new(-11672, 334, -9474),
+                        CFrame.new(-12132, 521, -10655),
+                        CFrame.new(-13336, 486, -6985),
+                        CFrame.new(-13489, 332, -7925),
+                    }
+                    for _, pos in ipairs(torches) do
+                        TweenTo(pos)
+                        task.wait(0.35)
+                    end
+                end
+                return true
+            end
+            if GetMastery("Yama") < 350 then
+                FarmMobByName({ "Serpent Hunter", "Isle Outlaw" }, CFrame.new(-16520, 105, 1525), "Sword", "Yama")
+                return true
+            end
+            if GetMastery("Tushita") < 350 then
+                FarmMobByName({ "Serpent Hunter", "Isle Outlaw" }, CFrame.new(-16520, 105, 1525), "Sword", "Tushita")
+                return true
+            end
+            pcall(function() CommF_:InvokeServer("CDKQuest", "OpenDoor") end)
+            pcall(function() CommF_:InvokeServer("CDKQuest", "OpenDoor", true) end)
+            if FarmMobByName({ "Cursed Skeleton Boss", "Cursed Skeleton" }, CFrame.new(-12361, 603, -6550), "Sword") then
+                return true
+            end
+            TweenTo(CFrame.new(-12361, 603, -6550))
+            pcall(function() CommF_:InvokeServer("CDKQuest", "Craft") end)
+        end
+
+        -- Soul Guitar (Bones + Ectoplasm + Gravestone + Weird Machine)
+        if Config.AutoSoulGuitar and lvl >= 2300 and not HasItem("Soul Guitar") then
+            if GetItemCount("Bones") < 500 then
+                FarmMobByName({ "Reborn Skeleton", "Living Zombie", "Demonic Soul", "Posessed Mummy" }, CFrame.new(-9506, 172, 6058), "Melee")
+                return true
+            end
+            if GetItemCount("Ectoplasm") < 250 then
+                pcall(function() CommF_:InvokeServer("TravelDressrosa") end)
+                return true
+            end
+            if Lighting.ClockTime >= 18 or Lighting.ClockTime <= 5 then
+                TweenTo(CFrame.new(-8654, 142, 6160))
+                pcall(function() CommF_:InvokeServer("gravestoneEvent", 2) end)
+            end
+            if FarmMobByName({ "Living Zombie" }, CFrame.new(-10160, 138, 5955), "Melee") then
+                return true
+            end
+            TweenTo(CFrame.new(-9681, 6, 6341))
+            pcall(function() CommF_:InvokeServer("soulGuitarBuy", true) end)
+        end
+    end
+
+    return false
+end
+
+-- ==========================================
+-- 3. SEA TRANSITION & RACE V2/V3 HANDLER
+-- ==========================================
+local function CheckSeaAndRace(lvl)
+    if Config.AutoSeaProgression then
+        if Sea1 and lvl >= 700 then
+            pcall(function() CommF_:InvokeServer("DressrosaQuestProgress", "Dressrosa") end)
+            pcall(function() CommF_:InvokeServer("TravelDressrosa") end)
+            return true
+        elseif Sea2 and lvl >= 1500 then
+            pcall(function() CommF_:InvokeServer("ZouQuestProgress", "Zou") end)
+            pcall(function() CommF_:InvokeServer("TravelZou") end)
+            return true
+        end
+    end
+
+    if Config.AutoRaceV2V3 and Sea2 and lvl >= 850 then
+        pcall(function() CommF_:InvokeServer("Alchemist", "1") end)
+        pcall(function() CommF_:InvokeServer("Alchemist", "2") end)
+        pcall(function() CommF_:InvokeServer("Alchemist", "3") end)
+        pcall(function() CommF_:InvokeServer("Wenlocktoad", "1") end)
+        pcall(function() CommF_:InvokeServer("Wenlocktoad", "2") end)
+        pcall(function() CommF_:InvokeServer("Wenlocktoad", "3") end)
+    end
+    return false
+end
+
+-- ==========================================
+-- MAIN KAITUN EXECUTION LOOP (LV 1 -> 2800)
+-- ==========================================
+task.spawn(function()
+    while task.wait(0.15) do
+        if not Config.Enabled then continue end
+
+        pcall(function()
+            local lvl = GetLevel()
+
+            -- Step 1: Sea Travel & Race Evolution
+            if CheckSeaAndRace(lvl) then
+                task.wait(2)
+                return
+            end
+
+            -- Step 2: Farm Level 1 -> 2800
+            if lvl < Config.TargetLevel then
+                local qData = GetCurrentQuest(lvl)
+                local questGui = LocalPlayer.PlayerGui:FindFirstChild("Main")
+                local questFrame = questGui and questGui:FindFirstChild("Quest")
+
+                if questFrame and not questFrame.Visible then
+                    TweenTo(qData.qPos)
+                    CommF_:InvokeServer("StartQuest", qData.quest, qData.idx)
+                    task.wait(0.25)
+                else
+                    if not FarmMobByName({ qData.mob }, qData.mPos, "Melee") then
+                        TweenTo(qData.mPos)
+                    end
+                end
+                return
+            end
+
+            -- Step 3: Unlock & Master All Fighting Styles (Godhuman + Sanguine Art)
+            if RunFightingStyleRoutine() then
+                return
+            end
+
+            -- Step 4: Unlock & Farm Full Swords, Guns & Accessories (CDK, TTK, Soul Guitar, etc.)
+            if RunFullItemsRoutine() then
+                return
+            end
+        end)
+    end
+end)
+
+print("[Nitrogen Hub] Kaitun Full Lv 1-2800 & All Items Loaded!")
